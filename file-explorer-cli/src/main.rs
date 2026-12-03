@@ -1,4 +1,3 @@
-use log::warn;
 
 fn main() {
     println!("File Explorer in CLI (yes it is simple but good to learn Rust btw)");
