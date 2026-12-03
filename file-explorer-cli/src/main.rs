@@ -18,5 +18,5 @@ fn main() {
             println!("unknwon file type: {}", path.display());
         }
     }
-    println!("Total files: {}", fileCount);
+    println!("Total files: {}", file_count);
 }
