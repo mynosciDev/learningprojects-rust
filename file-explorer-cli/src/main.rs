@@ -1,3 +1,4 @@
+use log::warn;
 
 fn main() {
     println!("File Explorer in CLI (yes it is simple but good to learn Rust btw)");
@@ -9,10 +10,12 @@ fn main() {
         if path.is_dir() == true {
             println!("directory path.display: {}", path.display());
             println!("size directory : {}", path.metadata().unwrap().len());
-        } else {
+        } else if path.is_file() == true {
             fileCount = fileCount + 1;
             println!("another path.display: {}", path.display());
             println!("size file: {} o", path.metadata().unwrap().len());
+        } else {
+            warn!("unknwon file type: {}", path.display());
         }
     }
     println!("Total files: {}", fileCount);
