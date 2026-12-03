@@ -8,8 +8,10 @@ fn main() {
         let path = entry.path();
         if path.is_dir() == true {
             println!("directory path.display: {}", path.display());
+            println!("size directory : {}", path.metadata().unwrap().len());
         } else {
             println!("another path.display: {}", path.display());
+            println!("size file: {}", path.metadata().unwrap().len());
         }
     }
 }
