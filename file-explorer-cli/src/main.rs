@@ -1,5 +1,3 @@
-use fs2::total_space;
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some() {
@@ -16,19 +14,19 @@ fn main() {
         let entry = entry.unwrap();
         let path = entry.path();
         println!("-----------------------------------");
-        if path.is_dir() == true {
-            let directory_size = convert(get_directory_size(&path));
-            space_used += directory_size.parse::<u64>().unwrap_or(0);
+        if path.is_dir() {
+            let directory_size = get_directory_size(&path);
+            space_used += directory_size;
             println!(" Folder : {}", path.display());
-            println!(" Size : {}", directory_size);
+            println!(" Size : {}", convert(directory_size));
             directory_count = directory_count + 1;
-        } else if path.is_file() == true {
+        } else if path.is_file() {
+            let file_size = path.metadata().unwrap().len();
             file_count = file_count + 1;
-            space_used = space_used + path.metadata().unwrap().len();
+            space_used = space_used + file_size;
             println!("-----------------------------------");
             println!(" File name : {}", path.display());
-            let file_size = convert(path.metadata().unwrap().len());
-            println!(" Size : {}", file_size);
+            println!(" Size : {}", convert(file_size));
         } else {
             println!("unknwon file type: {}", path.display());
         }
