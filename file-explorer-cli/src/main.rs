@@ -1,68 +1,201 @@
+use std::fs::{DirEntry, FileType};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryType {
+    File,
+    Directory,
+    Symlink,
+    Unknown,
+}
+
+impl EntryType {
+    fn label(&self) -> &'static str {
+        match self {
+            EntryType::File => "File",
+            EntryType::Directory => "Folder",
+            EntryType::Symlink => "Symlink",
+            EntryType::Unknown => "Unknown",
+        }
+    }
+}
+
+struct FileEntry {
+    path: PathBuf,
+    size: u64,
+    entry_type: EntryType,
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).is_some() {
-        println!("Using custom path: {}", args[1]);
-        std::env::set_current_dir(&args[1]).unwrap();
-
+    if let Some(custom_path) = args.get(1) {
+        println!("Using custom path: {}", custom_path);
+        if let Err(e) = std::env::set_current_dir(custom_path) {
+            eprintln!("Cannot change directory to {}: {}", custom_path, e);
+            return;
+        }
     }
     println!("File Explorer in CLI (yes it is simple but good to learn Rust btw)");
     println!("by mynosci");
-    let mut file_count = 0;
-    let mut directory_count = 0;
-    let mut space_used = 0;
-    for entry in std::fs::read_dir(".").unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        println!("-----------------------------------");
-        if path.is_dir() {
-            let directory_size = get_directory_size(&path);
-            space_used += directory_size;
-            println!(" Folder : {}", path.display());
-            println!(" Size : {}", convert(directory_size));
-            directory_count = directory_count + 1;
-        } else if path.is_file() {
-            let file_size = path.metadata().unwrap().len();
-            file_count = file_count + 1;
-            space_used = space_used + file_size;
-            println!("-----------------------------------");
-            println!(" File name : {}", path.display());
-            println!(" Size : {}", convert(file_size));
-        } else {
-            println!("unknwon file type: {}", path.display());
+
+    let read_dir = match std::fs::read_dir(".") {
+        Ok(read_dir) => read_dir,
+        Err(e) => {
+            eprintln!("Cannot read current directory: {}", e);
+            return;
+        }
+    };
+
+    let mut entries: Vec<FileEntry> = Vec::new();
+    for entry in read_dir {
+        match entry {
+            Ok(entry) => entries.push(build_file_entry(&entry)),
+            Err(e) => eprintln!("Cannot read entry: {}", e),
         }
     }
 
+    entries.sort_by_key(|e| e.size);
+
+    let mut space_used: u64 = 0;
+    for file_entry in &entries {
+        space_used = space_used.saturating_add(file_entry.size);
+        println!("-----------------------------------");
+        println!(
+            " {} : {}",
+            file_entry.entry_type.label(),
+            file_entry.path.display()
+        );
+        println!(" Size : {}", convert(file_entry.size));
+    }
+
     println!("-----------------------------------");
-    println!("Total files: {}", file_count);
-    println!("Total directories: {}", directory_count);
+    println!("Total files: {}", count_type(&entries, EntryType::File));
+    println!(
+        "Total directories: {}",
+        count_type(&entries, EntryType::Directory)
+    );
+    println!(
+        "Total symlinks: {}",
+        count_type(&entries, EntryType::Symlink)
+    );
+    println!(
+        "Total unknown: {}",
+        count_type(&entries, EntryType::Unknown)
+    );
+
     let total = fs2::total_space(".").unwrap_or(0);
-    let percent = if total > 0 { space_used as f64 / total as f64 * 100.0 } else { 0.0 };
-    println!("Space used by files: {} ({}%)", convert(space_used), percent);
+    let percent = if total > 0 {
+        space_used as f64 / total as f64 * 100.0
+    } else {
+        0.0
+    };
+    println!(
+        "Space used by files: {} ({:.2}%)",
+        convert(space_used),
+        percent
+    );
+
     match available_space(".") {
         Ok(space) => println!("Space left on disk: {}", convert(space)),
         Err(e) => eprintln!("Unable to read space left: {}", e),
     }
 }
 
+fn build_file_entry(entry: &DirEntry) -> FileEntry {
+    let path = entry.path();
+    let file_type: FileType = match entry.file_type() {
+        Ok(file_type) => file_type,
+        Err(e) => {
+            eprintln!("Cannot read type of {}: {}", path.display(), e);
+            return FileEntry {
+                path,
+                size: 0,
+                entry_type: EntryType::Unknown,
+            };
+        }
+    };
+
+    if file_type.is_symlink() {
+        let size = entry_size(entry);
+        FileEntry {
+            path,
+            size,
+            entry_type: EntryType::Symlink,
+        }
+    } else if file_type.is_dir() {
+        let size = get_directory_size(&path);
+        FileEntry {
+            path,
+            size,
+            entry_type: EntryType::Directory,
+        }
+    } else if file_type.is_file() {
+        let size = entry_size(entry);
+        FileEntry {
+            path,
+            size,
+            entry_type: EntryType::File,
+        }
+    } else {
+        FileEntry {
+            path,
+            size: 0,
+            entry_type: EntryType::Unknown,
+        }
+    }
+}
+
+fn count_type(entries: &[FileEntry], entry_type: EntryType) -> usize {
+    entries
+        .iter()
+        .filter(|e| e.entry_type == entry_type)
+        .count()
+}
+
 fn available_space(path: &str) -> std::io::Result<u64> {
     fs2::available_space(path)
 }
-fn get_directory_size(path: &std::path::Path) -> u64 {
-    let entries = match std::fs::read_dir(path) {
-        Ok(entries) => entries,
+
+fn entry_size(entry: &DirEntry) -> u64 {
+    match entry.metadata() {
+        Ok(metadata) => metadata.len(),
+        Err(e) => {
+            eprintln!("Cannot read metadata of {}: {}", entry.path().display(), e);
+            0
+        }
+    }
+}
+
+fn get_directory_size(path: &Path) -> u64 {
+    let read_dir = match std::fs::read_dir(path) {
+        Ok(read_dir) => read_dir,
         Err(error) => {
             eprintln!("Cannot access {}: {}", path.display(), error);
             return 0;
         }
     };
-    let mut size = 0;
-    for entry in entries {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        if path.is_dir() == true {
-            size += get_directory_size(&path);
-        } else if path.is_file() == true {
-            size += path.metadata().unwrap().len();
+
+    let mut size: u64 = 0;
+    for entry in read_dir {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                eprintln!("Cannot read entry in {}: {}", path.display(), e);
+                continue;
+            }
+        };
+        let entry_path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(e) => {
+                eprintln!("Cannot read type of {}: {}", entry_path.display(), e);
+                continue;
+            }
+        };
+        if file_type.is_dir() {
+            size = size.saturating_add(get_directory_size(&entry_path));
+        } else if file_type.is_file() || file_type.is_symlink() {
+            size = size.saturating_add(entry_size(&entry));
         }
     }
     size
